@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Free Ride — Mundo Modelado</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#14202b;color:#f4f6fa;font:15px system-ui,Arial;overflow:hidden;touch-action:manipulation}header{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#172c3b;border-bottom:2px solid #0b1822;font-weight:800;letter-spacing:.5px}header small{font-weight:500;color:#c9e6ff}#stage{width:100vw;height:calc(100dvh - 46px - 92px);display:flex;align-items:center;justify-content:center;background:#101923}canvas{display:block;width:100%;height:100%;max-width:1200px;object-fit:contain;image-rendering:pixelated;touch-action:none}#controls{height:92px;background:#172c3b;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;gap:8px;border-top:2px solid #0b1822}.cluster{display:flex;gap:8px;align-items:center}button{width:54px;height:54px;border:2px solid #55758b;border-radius:14px;background:linear-gradient(#38576b,#233d50);color:white;font-size:24px;font-weight:900;box-shadow:0 4px #0d1d29;touch-action:none;user-select:none}button:active{transform:translateY(3px);box-shadow:0 1px #0d1d29;background:#4c7890}.action{background:linear-gradient(#8d623b,#5e3e27);border-color:#b88b5e}.hint{font-size:11px;color:#b8d0df;text-align:center;max-width:90px}@media(min-width:700px){#controls{justify-content:center;gap:35px}.hint{font-size:13px;max-width:150px}}
+</style></head><body>
+<header><span>🌿 FREE RIDE <small>• mundo explorável</small></span><span id="hud">⛏️ 0　❤️ 5</span></header>
+<div id="stage"><canvas id="game" width="960" height="540" aria-label="Jogo Free Ride"></canvas></div>
+<div id="controls"><div class="cluster"><button id="left" aria-label="Esquerda">◀</button><button id="right" aria-label="Direita">▶</button></div><div class="hint">Toque nos blocos para minerar</div><div class="cluster"><button id="jump" aria-label="Pular">⬆</button><button id="hit" class="action" aria-label="Atacar">⚔</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),W=960,H=540;let keys={},score=0,health=5,frame=0;
+const player={x:100,y:350,vx:0,vy:0,w:28,h:44,onGround:false,face:1,walk:0,inv:0};
+const groundY=430,worldW=2600,camera={x:0};let blocks=[],trees=[],mobs=[];
+function rand(seed){let x=Math.sin(seed*127.1+311.7)*43758.5453;return x-Math.floor(x)}
+// Ground chunks with varied surfaces and occasional ore veins
+for(let x=0;x<worldW;x+=40){blocks.push({x,y:groundY,w:40,h:110,type:'dirt',alive:true});if(x%240===120)blocks.push({x,y:groundY-40,w:40,h:40,type:'stone',alive:true});if(x%520===240){blocks.push({x:x+8,y:groundY+20,w:20,h:18,type:'copper',alive:true});blocks.push({x:x+22,y:groundY+55,w:14,h:16,type:'copper',alive:true});}}
+// Floating ledges
+[[340,340,160],[700,300,180],[1120,350,200],[1580,290,180],[2020,340,200]].forEach(([x,y,w])=>{for(let a=0;a<w;a+=40)blocks.push({x:x+a,y,w:40,h:28,type:'stone',alive:true});});
+for(let x=100;x<worldW-100;x+=100+rand(x)*120){trees.push({x:x,y:groundY,scale:.75+rand(x+3)*.7});}
+for(let i=0;i<9;i++)mobs.push({x:450+i*260,y:groundY-38,w:30,h:38,hp:2,alive:true,dir:-1});
+function rounded(x,y,w,h,r,fill,stroke){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();}}
+function drawSky(){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#56b8ef');g.addColorStop(.58,'#b7e6ff');g.addColorStop(1,'#e7f7ff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+// sun and distant hills
+ctx.fillStyle='#fff4b0';ctx.beginPath();ctx.arc(790,88,38,0,Math.PI*2);ctx.fill();
+for(let layer=0;layer<3;layer++){ctx.fillStyle=['#91c9d8','#79b6c4','#65a6a2'][layer];ctx.beginPath();ctx.moveTo(0,groundY);for(let x=0;x<=W+50;x+=50){let yy=groundY-80-layer*35+Math.sin((x+camera.x*.12+layer*80)/140)*28+Math.cos((x+camera.x*.08)/85)*17;ctx.lineTo(x,yy);}ctx.lineTo(W,groundY);ctx.closePath();ctx.fill();}
+// soft clouds
+for(let i=0;i<7;i++){let x=((i*190-camera.x*.18)%(W+180)+W+180)%(W+180)-70,y=55+(i%3)*48;ctx.fillStyle='rgba(255,255,255,.72)';ctx.beginPath();ctx.ellipse(x,y,35,15,0,0,Math.PI*2);ctx.ellipse(x+24,y-9,24,18,0,0,Math.PI*2);ctx.ellipse(x+48,y,31,14,0,0,Math.PI*2);ctx.fill();}}
+function drawTree(t){let x=t.x-camera.x,s=t.scale;if(x<-100||x>W+100)return;ctx.save();ctx.translate(x,groundY);ctx.scale(s,s);let sway=Math.sin(frame*.018+t.x)*2;
+// trunk volume
+rounded(-13,-116,26,118,5,'#80502e','#57351f');ctx.fillStyle='#a96e3e';ctx.fillRect(-7,-111,6,99);ctx.fillStyle='#613b25';ctx.fillRect(6,-102,5,89);
+// branches
+ctx.strokeStyle='#704426';ctx.lineWidth=12;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,-73);ctx.lineTo(-34,-105);ctx.moveTo(2,-87);ctx.lineTo(34,-118);ctx.stroke();
+// leafy clusters with shaded layers
+const leaves=[[-25,-139,42], [20,-153,48],[-4,-177,43],[-45,-162,34],[46,-174,34],[0,-128,48]];leaves.forEach(([lx,ly,r],i)=>{ctx.fillStyle=['#26743c','#318d45','#3da653','#1f6738'][i%4];ctx.beginPath();ctx.arc(lx+sway,ly,r,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(130,220,103,.35)';ctx.beginPath();ctx.arc(lx-10+sway,ly-10,r*.52,0,Math.PI*2);ctx.fill();});ctx.restore();}
+function drawBlock(b){let x=b.x-camera.x;if(x<-50||x>W+50)return;let c={dirt:['#85552f','#6b4226'],stone:['#747f88','#4e5962'],copper:['#c87942','#8d4c2e']}[b.type]||['#85552f','#6b4226'];ctx.fillStyle=c[0];ctx.fillRect(x,b.y,b.w,b.h);ctx.fillStyle=c[1];ctx.fillRect(x,b.y+b.h-8,b.w,8);ctx.fillStyle=b.type==='dirt'?'#a87545':b.type==='stone'?'#9ba4aa':'#e39a5d';ctx.fillRect(x,b.y,b.w,5);
+// pixel texture speckles
+for(let i=0;i<5;i++){let px=x+5+rand(b.x*3+i)*Math.max(4,b.w-10),py=b.y+10+rand(b.y*2+i)*Math.max(4,b.h-18);ctx.fillStyle=b.type==='copper'?'#f2b36e':b.type==='stone'?'#59636b':'#704727';ctx.fillRect(px,py,4,4);}
+if(b.type==='copper'){ctx.fillStyle='#ffbf78';ctx.fillRect(x+10,b.y+12,7,6);ctx.fillRect(x+23,b.y+23,6,7);}}
+function drawPlayer(){let x=player.x-camera.x,y=player.y,step=Math.sin(player.walk)*5;ctx.save();ctx.translate(x+player.w/2,y+player.h/2);if(player.face<0)ctx.scale(-1,1);
+// shadow
+ctx.fillStyle='rgba(27,46,35,.25)';ctx.beginPath();ctx.ellipse(0,player.h/2+3,19,6,0,0,Math.PI*2);ctx.fill();
+// legs and boots
+ctx.fillStyle='#35465a';ctx.fillRect(-10,5,9,17+step*.25);ctx.fillRect(2,5,9,17-step*.25);ctx.fillStyle='#493326';ctx.fillRect(-12,19+step*.25,12,6);ctx.fillRect(1,19-step*.25,12,6);
+// body armor tunic with side shade
+rounded(-13,-12,26,23,5,'#287eaa','#164d6c');ctx.fillStyle='#50b9e9';ctx.fillRect(-8,-10,7,17);ctx.fillStyle='#e5c47c';ctx.fillRect(-2,-7,4,15);
+// head and hair
+rounded(-12,-31,24,23,6,'#efbf8b','#9c6848');ctx.fillStyle='#563a2b';ctx.fillRect(-13,-33,26,8);ctx.fillRect(-13,-28,5,8);ctx.fillStyle='#fff';ctx.fillRect(3,-24,5,6);ctx.fillStyle='#24303b';ctx.fillRect(5,-22,3,3);ctx.fillStyle='#8b5138';ctx.fillRect(0,-13,7,2);
+// pickaxe carried
+ctx.strokeStyle='#704a2d';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(13,-8);ctx.lineTo(28,-29);ctx.stroke();ctx.strokeStyle='#b9c7cf';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(20,-31);ctx.lineTo(34,-27);ctx.stroke();ctx.restore();}
+function drawMob(m){let x=m.x-camera.x;if(x<-60||x>W+60)return;ctx.save();ctx.translate(x+m.w/2,m.y+m.h/2);if(m.dir>0)ctx.scale(-1,1);let bob=Math.sin(frame*.08+m.x)*2;
+// shadow
+ctx.fillStyle='rgba(25,35,25,.22)';ctx.beginPath();ctx.ellipse(0,23,18,5,0,0,Math.PI*2);ctx.fill();
+// feet, body, arms
+ctx.fillStyle='#294f35';ctx.fillRect(-12,8+bob,9,15);ctx.fillRect(4,8-bob,9,15);ctx.fillStyle='#3f8c4c';ctx.fillRect(-16,-12,32,24);ctx.fillStyle='#2e6b3b';ctx.fillRect(8,-10,8,21);ctx.fillStyle='#4ba95b';ctx.fillRect(-12,-10,7,15);ctx.fillStyle='#3b8046';ctx.fillRect(-21,-8,7,18);ctx.fillRect(14,-8,7,18);
+// head, eyes
+rounded(-15,-29,30,23,4,'#4ba85a','#246b36');ctx.fillStyle='#e9f6d8';ctx.fillRect(-9,-22,7,8);ctx.fillRect(4,-22,7,8);ctx.fillStyle='#1a2b20';ctx.fillRect(-6,-20,4,5);ctx.fillRect(7,-20,4,5);ctx.fillStyle='#b5e4a4';ctx.fillRect(-5,-8,10,3);
+// hp marks
+ctx.fillStyle='#24452d';ctx.fillRect(-16,-38,32,4);ctx.fillStyle='#e65b54';ctx.fillRect(-15,-37,Math.max(2,30*m.hp/2),2);ctx.restore();}
+function draw(){drawSky();trees.forEach(drawTree);blocks.filter(b=>b.alive).forEach(drawBlock);
+// grass edge and little grass blades
+ctx.fillStyle='#3c9d4b';ctx.fillRect(0,groundY-4,W,8);for(let x=0;x<W;x+=17){let xx=x-(camera.x%17);ctx.fillStyle='#68c95c';ctx.fillRect(xx,groundY-7,4,4);}
+mobs.filter(m=>m.alive).forEach(drawMob);drawPlayer();
+// HUD bar
+ctx.fillStyle='rgba(12,29,42,.72)';ctx.fillRect(12,12,220,42);ctx.fillStyle='#fff';ctx.font='bold 18px system-ui';ctx.fillText('⛏ '+score+'   ❤️ '+health,24,39);
+ctx.fillStyle='rgba(12,29,42,.65)';ctx.fillRect(W-165,12,153,32);ctx.font='13px system-ui';ctx.fillStyle='#e6f7ff';ctx.fillText('Free Ride • exploração',W-154,33);}
+function jump(){if(player.onGround){player.vy=-11.5;player.onGround=false;}}
+function attack(){let target=mobs.find(m=>m.alive&&Math.abs(m.x-player.x)<66&&Math.abs(m.y-player.y)<65);if(target){target.hp--;if(target.hp<=0){target.alive=false;score+=2;}}}
+function mine(clientX,clientY){let r=canvas.getBoundingClientRect(),cx=(clientX-r.left)*W/r.width+camera.x,cy=(clientY-r.top)*H/r.height;let b=blocks.find(b=>b.alive&&cx>=b.x-5&&cx<=b.x+b.w+5&&cy>=b.y-5&&cy<=b.y+b.h+5&&Math.abs((b.x+b.w/2)-player.x)<145&&Math.abs((b.y+b.h/2)-(player.y+player.h/2))<150);if(b){b.alive=false;score++;}}
+function update(){frame++;let move=(keys.right?1:0)-(keys.left?1:0);player.vx=move*3.6;if(move){player.face=move;player.walk+=.22;}player.x=Math.max(0,Math.min(worldW-player.w,player.x+player.vx));player.vy=Math.min(13,player.vy+.52);player.y+=player.vy;player.onGround=false;
+// platform and ground collision from above
+for(let b of blocks){if(!b.alive)continue;if(player.x+player.w>b.x&&player.x<b.x+b.w&&player.y+player.h>=b.y&&player.y+player.h<=b.y+b.h+18&&player.vy>=0){player.y=b.y-player.h;player.vy=0;player.onGround=true;}}
+if(player.y+player.h>=groundY){player.y=groundY-player.h;player.vy=0;player.onGround=true;}if(player.y>H+200){player.y=groundY-player.h;player.vy=0;health=Math.max(1,health-1);}
+mobs.forEach(m=>{if(!m.alive)return;let dx=player.x-m.x;m.dir=dx>0?1:-1;if(Math.abs(dx)<420)m.x+=Math.sign(dx)*.65;if(Math.abs(dx)<30&&Math.abs(player.y-m.y)<40&&frame%70===0)health=Math.max(0,health-1);});
+camera.x=Math.max(0,Math.min(worldW-W,player.x-W*.42));document.getElementById('hud').textContent='⛏️ '+score+'　❤️ '+health;draw();requestAnimationFrame(update);}
+function hold(id,key){let b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;b.setPointerCapture?.(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[key]=false));}
+hold('left','left');hold('right','right');document.getElementById('jump').addEventListener('pointerdown',e=>{e.preventDefault();jump()});document.getElementById('hit').addEventListener('pointerdown',e=>{e.preventDefault();attack()});
+window.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp',' ','x','X'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if(e.key==='ArrowUp'||e.key===' ')jump();if(e.key==='x'||e.key==='X')attack();});window.addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false;});canvas.addEventListener('pointerdown',e=>mine(e.clientX,e.clientY));update();
+})();
+</script></body></html>
